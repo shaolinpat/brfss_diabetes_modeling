@@ -1,6 +1,10 @@
 # brfss_diabetes/preprocessing.py
 
+import numpy as np
 import pandas as pd
+import re
+from typing import List
+
 from brfss_diabetes.config import AGE_CATEGORY_MIDPOINTS
 
 
@@ -93,6 +97,60 @@ def recode_binary(df, column, yes_codes=[1], no_codes=[2]):
             return pd.NA
 
     df[column] = df[column].apply(map_value).astype("category")
+
+    return df
+
+
+def recode_binary_to_int(df, column, yes_values=["Yes"], no_values=["No"]):
+    """
+    Convert text-based binary values (e.g., "Yes"/"No") into integers (1/0), preserving pd.NA.
+
+    Parameters:
+        df (pd.DataFrame): The input DataFrame.
+        column (str): The name of the column to recode.
+        yes_values (list of str): Values to treat as 1.
+        no_values (list of str): Values to treat as 0.
+
+    Returns:
+        pd.DataFrame: A copy of the DataFrame with the recoded column as integers (Int64).
+    """
+    import pandas as pd
+
+    if not isinstance(df, pd.DataFrame):
+        raise ValueError(f"`df` must be a pandas DataFrame, got {type(df)}")
+
+    if not isinstance(column, str):
+        raise ValueError(f"`column` must be a string, got {type(column)}")
+
+    if column not in df.columns:
+        raise ValueError(f"Column '{column}' not found in DataFrame")
+
+    if not isinstance(yes_values, list) or not all(
+        isinstance(v, str) for v in yes_values
+    ):
+        raise ValueError("`yes_values` must be a list of strings")
+
+    if not isinstance(no_values, list) or not all(
+        isinstance(v, str) for v in no_values
+    ):
+        raise ValueError("`no_values` must be a list of strings")
+
+    overlap = set(yes_values) & set(no_values)
+    if overlap:
+        raise ValueError(f"`yes_values` and `no_values` overlap: {overlap}")
+
+    df = df.copy()
+
+    def safe_map(x):
+        if pd.isna(x):
+            return pd.NA
+        if x in yes_values:
+            return 1
+        if x in no_values:
+            return 0
+        return pd.NA
+
+    df[column] = df[column].map(safe_map).astype("Int64")
 
     return df
 
@@ -240,22 +298,136 @@ def move_column_to_end(df, column):
     return df[cols]
 
 
-def prepare_common_features(
-    df: pd.DataFrame, common_features: list[str]
+def clean_column_names(df):
+    """
+    Cleans DataFrame column names by:
+    - Converting to lowercase
+    - Replacing '/', '<', '>', '+', and spaces with meaningful underscores
+    - Removing problematic characters for modeling, plotting, or file handling
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        DataFrame with original column names.
+
+    Returns
+    -------
+    pd.DataFrame
+        DataFrame with cleaned column names.
+    """
+    replacements = {
+        "<": "less_than",
+        ">": "greater_than",
+        "+": "plus",
+        "/": " ",
+        " ": "_",
+    }
+
+    def clean(col):
+        for old, new in replacements.items():
+            col = col.replace(old, new)
+        col = col.lower()
+        col = re.sub(
+            r"(?<=[a-z])(?=\d)", "_", col
+        )  # insert _ between letters and numbers
+        col = re.sub(r"_+", "_", col)  # collapse multiple underscores
+        col = re.sub(r"-", "_", col)  # change - to _
+        return col.strip("_")
+
+    df.columns = [clean(col) for col in df.columns]
+
+    return df
+
+
+def impute_features(
+    df: pd.DataFrame, median_impute_cols: List[str], binary_impute_cols: List[str]
 ) -> pd.DataFrame:
     """
-    Filters the DataFrame to only include rows with non-null values for the given features
-    and the target, and applies encoding for binary and categorical features.
+    Imputes missing values in the DataFrame:
 
-    Parameters:
-        df (pd.DataFrame): Full merged BRFSS DataFrame.
-        common_features (list[str]): List of feature names common across all years.
+    - Median imputation for continuous features.
+    - Binary imputation with -1 for missing values, assuming binary features are 0/1.
 
-    Returns:
-        pd.DataFrame: Processed DataFrame with dummy variables and binary encoding.
+    Parameters
+    ----------
+    df : pd.DataFrame
+        DataFrame to impute.
+    median_impute_cols : List[str]
+        List of columns to median-impute (e.g., continuous variables).
+    binary_impute_cols : List[str]
+        List of binary columns (0/1) to fill missing values with -1.
+
+    Returns
+    -------
+    pd.DataFrame
+        Imputed DataFrame.
+
+    Raises
+    ------
+    ValueError
+        If inputs are not of expected types or columns are missing from the DataFrame.
     """
     if not isinstance(df, pd.DataFrame):
-        raise ValueError(f"`df` must be a pandas DataFrame, got {type(df)}")
+        raise ValueError("`df` must be a pandas DataFrame")
+
+    if not isinstance(median_impute_cols, list) or not all(
+        isinstance(col, str) for col in median_impute_cols
+    ):
+        raise ValueError("`median_impute_cols` must be a list of strings")
+
+    if not isinstance(binary_impute_cols, list) or not all(
+        isinstance(col, str) for col in binary_impute_cols
+    ):
+        raise ValueError("`binary_impute_cols` must be a list of strings")
+
+    missing_cols = [
+        col for col in median_impute_cols + binary_impute_cols if col not in df.columns
+    ]
+    if missing_cols:
+        raise ValueError(
+            f"The following columns were not found in the DataFrame: {missing_cols}"
+        )
+
+    for col in median_impute_cols:
+        df[col] = df[col].fillna(df[col].median())
+
+    for col in binary_impute_cols:
+        df[col] = df[col].fillna(-1)
+
+    return df
+
+
+def prepare_common_features(
+    df: pd.DataFrame, common_features: list, categorical_cols=None, verbose=False
+) -> pd.DataFrame:
+    """
+    Prepare BRFSS features for modeling:
+    - Validates inputs
+    - Filters to required columns
+    - Drops rows with missing or invalid binary values for truly common binary columns
+    - One-hot encodes categorical variables
+
+    Parameters:
+    -----------
+    df : pd.DataFrame
+        Input DataFrame (already cleaned and binary recoded)
+
+    common_features : list of str
+        List of required columns, including "diabetes"
+
+    categorical_cols : list of str, optional
+        Columns to one-hot encode (default is BRFSS-specific known categoricals)
+
+    verbose : bool, optional
+        If True, prints debug info
+
+    Returns:
+    --------
+    pd.DataFrame
+        Cleaned and encoded DataFrame ready for modeling
+    """
+    if not isinstance(df, pd.DataFrame):
+        raise ValueError("`df` must be a pandas DataFrame")
 
     if not isinstance(common_features, list) or not all(
         isinstance(f, str) for f in common_features
@@ -267,32 +439,71 @@ def prepare_common_features(
 
     missing_columns = [col for col in common_features if col not in df.columns]
     if missing_columns:
-        raise ValueError(
-            f"The following common_features are missing from the DataFrame: {missing_columns}"
+        raise ValueError(f"Missing columns from DataFrame: {missing_columns}")
+
+    required_columns = common_features.copy()
+    df_common = df[required_columns].copy()
+
+    if verbose:
+        print("Initial shape:", df_common.shape)
+
+    df_common = df_common[df_common["diabetes"].isin([0, 1])]
+    if verbose:
+        print("After filtering valid diabetes labels (0/1):", df_common.shape)
+
+    true_common_binary = ["smoke_100", "exercise_any", "drink_any"]
+    for col in true_common_binary:
+        if col in df_common.columns:
+            df_common.loc[~df_common[col].isin([0, 1]), col] = pd.NA
+
+    before_drop = len(df_common)
+    df_common = df_common.dropna(subset=true_common_binary)
+    after_drop = len(df_common)
+    if verbose:
+        print(
+            f"Dropped {before_drop - after_drop} rows due to missing common binary values."
         )
 
-    df_common = df.copy()
+    if "food_insecurity" in df_common.columns:
+        if verbose:
+            print("Before mapping food_insecurity:")
+            print(df_common["food_insecurity"].value_counts(dropna=False).sort_index())
 
-    # Drop rows with missing values in required features + target
-    df_common = df_common.dropna(subset=common_features + ["diabetes"])
-    df_common = df_common[common_features + ["diabetes"]].copy()
+        ordinal_map = {
+            5.0: 0,  # Never insecure
+            4.0: 1,  # Rarely insecure
+            3.0: 2,  # Sometimes insecure
+            2.0: 3,  # Usually insecure
+            1.0: 4,  # Always insecure
+        }
+        df_common["food_insecurity"] = (
+            df_common["food_insecurity"].astype(float).map(ordinal_map).astype("Int64")
+        )
 
-    # Binary yes/no encoding
-    binary_cols = ["smoke_100", "exercise_any", "diabetes"]
-    for col in binary_cols:
-        if col in df_common.columns:
-            df_common[col] = (
-                df_common[col]
-                .astype(str)
-                .str.strip()
-                .str.replace('"', "", regex=False)
-                .map({"Yes": 1, "No": 0})
-            )
-            if df_common[col].isna().any():
-                print(f"Warning: Unexpected values found in column {col}")
+        if verbose:
+            print("After mapping food_insecurity:")
+            print(df_common["food_insecurity"].value_counts(dropna=False).sort_index())
 
-    # One-hot encode categorical vars
-    cat_cols = [col for col in ["sex", "educa", "bmi_cat"] if col in df_common.columns]
-    df_common = pd.get_dummies(df_common, columns=cat_cols, drop_first=True)
+    if categorical_cols is None:
+        categorical_cols = [
+            "sex",
+            "educa",
+            "bmi_cat",
+            "smoke_freq",
+            "employment",
+            "general_health",
+            "race_ethnicity",
+            "checkup_time",
+        ]
+
+    cat_cols_present = [col for col in categorical_cols if col in df_common.columns]
+    df_common = pd.get_dummies(df_common, columns=cat_cols_present, drop_first=False)
+    df_common = clean_column_names(df_common)
+
+    if verbose:
+        print(f"Column names after cleaning: {df_common.columns}")
+        print("After one-hot encoding:", df_common.shape)
+
+    df_common = move_column_to_end(df_common, "diabetes")
 
     return df_common

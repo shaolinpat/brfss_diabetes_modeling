@@ -1,6 +1,63 @@
 import pandas as pd
 import os
 
+# List variables to keep that are common to all years
+vars_common = [
+    "DIABETE4",  # Target
+    "_AGEG5YR",  # Age group
+    "SEXVAR",  # Sex assigned at birth
+    "EDUCA",  # Education
+    "_BMI5",  # BMI * 100
+    "_BMI5CAT",  # BMI category
+    "SMOKE100",  # Ever smoked 100 cigarettes
+    "SMOKDAY2",  # Current smoking frequency
+    "EXERANY2",  # Any exercise in past 30 days
+    "_IMPRACE",  # Race/ethnicity
+    "EMPLOY1",  # Employment status
+    "GENHLTH",  # General health
+    "PHYSHLTH",  # Physical health (days not good)
+    "MENTHLTH",  # Mental health (days not good)
+    "POORHLTH",  # Days health interfered with daily activities
+]
+
+# Year-specific variables
+# DRNKANY5 (used 2019-2021), renamed to DRNKANY6 in 2022+
+vars_by_year = {
+    2019: ["DRNKANY5", "_FRTLT1A", "_VEGESU1", "FOODSTMP"],
+    2020: ["DRNKANY5"],
+    2021: ["DRNKANY5", "_FRTLT1A", "_VEGESU1"],
+    2022: [
+        "DRNKANY6",
+        "SDHFOOD1",
+        "FOODSTMP",
+        "SMOKDAY2",
+        "ADDEPEV3",
+        "HAVARTH4",
+        "CVDSTRK3",
+        "VETERAN3",
+        "ASTHMA3",
+        "CVDINFR4",
+        "CVDCRHD4",
+        "CVDSTRK3",
+        "CHECKUP1",
+    ],
+    2023: [
+        "DRNKANY6",
+        "SDHFOOD1",
+        "FOODSTMP",
+        "SMOKDAY2",
+        "ADDEPEV3",
+        "HAVARTH4",
+        "CVDSTRK3",
+        "VETERAN3",
+        "ASTHMA3",
+        "CVDINFR4",
+        "CVDCRHD4",
+        "CVDSTRK3",
+        "CHECKUP1",
+    ],
+}
+
 
 def load_brfss_raw(path_to_raw):
     """
@@ -16,7 +73,12 @@ def subset_variables(df, columns):
     """
     Keep only the columns in the "columns" list.
     """
-    return df[columns].copy()
+    # Only keep columns that exist in the DataFrame
+    existing_columns = [col for col in columns if col in df.columns]
+    missing = set(columns) - set(existing_columns)
+    if missing:
+        print(f"Warning: Missing columns dropped: {sorted(missing)}")
+    return df[existing_columns].copy()
 
 
 def get_vars_to_keep(year: int) -> list[str]:
@@ -35,35 +97,13 @@ if __name__ == "__main__":
             f"../data/subset/brfss_subset_{year}.csv",
         )
 
-        # 2. List variables to keep that are common to all years
-        vars_common = [
-            "DIABETE4",
-            "_AGEG5YR",
-            "SEXVAR",
-            "EDUCA",
-            "_BMI5",
-            "_BMI5CAT",
-            "SMOKE100",
-            "EXERANY2",
-        ]
-
-        # 3. Year-specific variables
-        # DRNKANY5 (used 2019–2021), renamed to DRNKANY6 in 2022+
-        vars_by_year = {
-            2019: ["DRNKANY5", "_FRTLT1A", "_VEGESU1", "FOODSTMP"],
-            2020: ["DRNKANY5"],
-            2021: ["DRNKANY5", "_FRTLT1A", "_VEGESU1"],
-            2022: ["DRNKANY6", "SDHFOOD1", "FOODSTMP"],
-            2023: ["DRNKANY6", "SDHFOOD1", "FOODSTMP"],
-        }
-
-        # 3. Load raw file
+        # 2. Load raw file
         df_raw = load_brfss_raw(raw_path)
 
-        # 4. Subset
+        # 3. Subset
         df_subset = subset_variables(df_raw, get_vars_to_keep(year))
 
-        # Move 'diabetes' column to the end if it's present
+        # 4. Move 'diabetes' column to the end if it's present
         if "DIABETE4" in df_subset.columns:
             cols = [col for col in df_subset.columns if col != "DIABETE4"] + [
                 "DIABETE4"

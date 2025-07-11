@@ -1,9 +1,16 @@
+import numbers
 import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
 import pandas as pd
+import warnings
 from pathlib import Path
-from sklearn.metrics import classification_report, precision_recall_curve
+from sklearn.metrics import (
+    classification_report,
+    precision_recall_curve,
+    confusion_matrix,
+    ConfusionMatrixDisplay,
+)
 
 
 def find_optimal_threshold(y_true, y_probs, beta=1.0):
@@ -76,7 +83,9 @@ def plot_classification_report(
     if save_path is not None and not isinstance(save_path, (str, Path)):
         raise ValueError("`save_path` must be a string or Path object.")
 
-    report_dict = classification_report(y_true, y_pred, output_dict=True)
+    report_dict = classification_report(
+        y_true, y_pred, output_dict=True, zero_division=True
+    )
     df = pd.DataFrame(report_dict).transpose()
 
     # Format row labels with support counts
@@ -93,9 +102,9 @@ def plot_classification_report(
     }
     row_labels.update(
         {
-            "accuracy": "accuracy",
-            "macro avg": "macro avg",
-            "weighted avg": "weighted avg",
+            "accuracy": "Accuracy",
+            "macro avg": "Macro avg",
+            "weighted avg": "Weighted avg",
         }
     )
 
@@ -124,3 +133,257 @@ def plot_classification_report(
         plt.savefig(save_path, dpi=300)
     else:
         plt.show()
+
+
+def plot_confusion_matrix(y_true, y_pred, title=None, save_path=None):
+    """
+    Plots a labeled confusion matrix with optional title and save path.
+
+    Parameters:
+    -----------
+    y_true : array-like
+        True binary labels (0 or 1).
+
+    y_pred : array-like
+        Predicted binary labels (0 or 1).
+
+    title : str, optional
+        Title to display on the plot.
+
+    save_path : Path or str, optional
+        File path to save the plot image.
+
+    Raises:
+    -------
+    ValueError
+        If y_true and y_pred are not of the same length or not array-like.
+    """
+
+    # Validate inputs
+    if not hasattr(y_true, "__len__") or not hasattr(y_pred, "__len__"):
+        raise ValueError("Inputs must be array-like.")
+
+    if len(y_true) != len(y_pred):
+        raise ValueError("y_true and y_pred must be the same length.")
+
+    # Compute normalized confusion matrix
+    cm = confusion_matrix(y_true, y_pred, normalize="true")
+    labels = ["No Diabetes", "Diabetes"]
+
+    plt.figure(figsize=(6, 5))
+    ax = sns.heatmap(
+        cm,
+        annot=True,
+        fmt=".2f",  # <-- Raw decimals, not percentages
+        cmap="Blues",
+        xticklabels=labels,
+        yticklabels=labels,
+        cbar=True,  # <-- Show color bar
+    )
+
+    ax.set_xlabel("Predicted label")
+    ax.set_ylabel("True label")
+
+    plt.text(
+        0.5,
+        -0.2,
+        "Values are row-normalized and show recall per true class",
+        ha="center",
+        va="center",
+        transform=ax.transAxes,
+    )
+
+    if title:
+        ax.set_title(title)
+
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore", category=UserWarning, message='.*legend with loc="best".*'
+        )
+        plt.tight_layout()
+
+        plt.tight_layout()
+
+    if save_path:
+        plt.savefig(save_path)
+    plt.show()
+
+
+def plot_threshold_precision_recall(
+    y_true, y_probs, threshold, title=None, save_path=None
+):
+    """
+    Plots precision and recall curves with a highlighted decision threshold.
+
+    Parameters
+    ----------
+    y_true : array-like
+        True binary labels (0 or 1).
+
+    y_probs : array-like
+        Predicted probabilities for the positive class.
+
+    threshold : float
+        Threshold value to highlight on the plot.
+
+    title : str, optional
+        Title to display on the plot.
+
+    save_path : Path or str, optional
+        File path to save the plot image.
+
+    Returns
+    -------
+    None
+    """
+
+    # Validate y_true and y_probs are array-like and not strings/bytes
+    if not hasattr(y_true, "__len__") or not hasattr(y_probs, "__len__"):
+        raise ValueError("y_true and y_probs must be array-like.")
+
+    if isinstance(y_true, (str, bytes)) or not isinstance(
+        y_true, (list, tuple, np.ndarray, pd.Series)
+    ):
+        raise ValueError("y_true must be array-like (not a string or bytes).")
+
+    if isinstance(y_probs, (str, bytes)) or not isinstance(
+        y_probs, (list, tuple, np.ndarray, pd.Series)
+    ):
+        raise ValueError("y_probs must be array-like (not a string or bytes).")
+
+    if len(y_true) != len(y_probs):
+        raise ValueError("y_true and y_probs must be the same length.")
+
+    # Validate title
+    if title is not None and not isinstance(title, str):
+        raise ValueError("title must be a string or None.")
+
+    # Validate save_path
+    if save_path is not None and not isinstance(save_path, (str, Path)):
+        raise ValueError("save_path must be a string, Path object, or None.")
+
+    # Validate threshold
+    if not isinstance(threshold, numbers.Number):
+        raise ValueError("threshold must be a numeric value.")
+
+    # Compute PR curve
+    precision, recall, thresholds = precision_recall_curve(y_true, y_probs)
+
+    # Find index of closest threshold to highlight
+    closest_idx = np.argmin(np.abs(thresholds - threshold))
+    p_val = precision[closest_idx]
+    r_val = recall[closest_idx]
+
+    # Plot
+    plt.figure(figsize=(6, 4))
+    plt.plot(thresholds, precision[:-1], label="Precision")
+    plt.plot(thresholds, recall[:-1], label="Recall")
+    plt.axvline(
+        threshold, linestyle="--", color="gray", label=f"Threshold = {threshold:.5f}"
+    )
+    plt.scatter([threshold], [r_val], color="red", zorder=5)
+    plt.text(threshold + 0.03, r_val, f"{threshold:.5f}", fontsize=9, va="center")
+
+    plt.xlabel("Threshold")
+    plt.ylabel("Score")
+    if title:
+        plt.title(title)
+    else:
+        plt.title("Precision and Recall vs. Threshold")
+    plt.grid(True)
+    plt.legend()
+    plt.tight_layout()
+
+    if save_path:
+        plt.savefig(save_path, dpi=300)
+    plt.show()
+
+
+def plot_precision_recall_curve(y_true, y_probs, threshold, title=None, save_path=None):
+    """
+    Plots the precision-recall curve with a marker at the specified threshold.
+
+    Parameters
+    ----------
+    y_true : array-like
+        True binary labels (0 or 1).
+
+    y_probs : array-like
+        Predicted probabilities for the positive class.
+
+    threshold : float
+        Threshold to highlight on the plot.
+
+    title : str, optional
+        Plot title. If None, a default title is used.
+
+    save_path : str or Path, optional
+        If provided, saves the plot to this path.
+
+    Returns
+    -------
+    None
+    """
+
+    # Type checks
+    if not hasattr(y_true, "__len__") or not hasattr(y_probs, "__len__"):
+        raise ValueError("y_true and y_probs must be array-like.")
+
+    if isinstance(y_true, (str, bytes)) or not isinstance(
+        y_true, (list, tuple, np.ndarray, pd.Series)
+    ):
+        raise ValueError("y_true must be array-like (not a string or bytes).")
+
+    if isinstance(y_probs, (str, bytes)) or not isinstance(
+        y_probs, (list, tuple, np.ndarray, pd.Series)
+    ):
+        raise ValueError("y_probs must be array-like (not a string or bytes).")
+
+    if len(y_true) != len(y_probs):
+        raise ValueError("y_true and y_probs must be the same length.")
+
+    if title is not None and not isinstance(title, str):
+        raise ValueError("title must be a string or None.")
+
+    if save_path is not None and not isinstance(save_path, (str, Path)):
+        raise ValueError("save_path must be a string, Path object, or None.")
+
+    if not isinstance(threshold, (int, float, np.integer, np.floating)):
+        raise ValueError("threshold must be a numeric value.")
+
+    # Compute precision-recall curve
+    precision, recall, thresholds = precision_recall_curve(y_true, y_probs)
+
+    # Find closest index to threshold
+    idx = np.argmin(np.abs(thresholds - threshold))
+    p_val = precision[idx]
+    r_val = recall[idx]
+
+    # Plot
+    plt.figure(figsize=(6, 4))
+    plt.plot(recall, precision, color="blue", label="Precision-Recall Curve")
+    plt.scatter(
+        r_val, p_val, color="red", zorder=5, label=f"Threshold ≈ {threshold:.5f}"
+    )
+    plt.axhline(
+        np.mean(y_true),
+        linestyle="--",
+        color="gray",
+        label=f"Baseline Precision ≈ {np.mean(y_true):.2f}",
+    )
+
+    plt.xlabel("Recall")
+    plt.ylabel("Precision")
+    if title:
+        plt.title(title)
+    else:
+        plt.title("Precision-Recall Curve")
+    plt.grid(True)
+    plt.legend()
+    plt.tight_layout()
+
+    if save_path:
+        plt.savefig(save_path, dpi=300)
+    plt.show()

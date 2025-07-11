@@ -3,6 +3,9 @@
 import pandas as pd
 import pandas.testing as pdt
 import pytest
+import re
+from typing import List
+
 import brfss_diabetes
 from brfss_diabetes import preprocessing as pp
 
@@ -132,6 +135,65 @@ def test_recode_binary_invalid_no_code_type():
     df = pd.DataFrame({"col": [1, 2]})
     with pytest.raises(ValueError):
         pp.recode_binary(df, "col", yes_codes=[1], no_codes=2)  # no_codes not iterable
+
+
+# ------------------------------------------------------------------------------
+# testing def recode_binary_to_int(df, column, yes_codes=[1], no_codes=[2])
+# ------------------------------------------------------------------------------
+
+
+def test_recode_binary_to_int_valid():
+    df = pd.DataFrame({"col": ["Yes", "No", "Maybe", pd.NA]})
+    result = pp.recode_binary_to_int(df, "col", yes_values=["Yes"], no_values=["No"])
+    expected = pd.Series([1, 0, pd.NA, pd.NA], name="col", dtype="Int64")
+    pdt.assert_series_equal(result["col"], expected)
+
+
+def test_recode_binary_to_int_df_type_check():
+    with pytest.raises(ValueError, match="`df` must be a pandas DataFrame"):
+        pp.recode_binary_to_int("not_a_dataframe", "col")
+
+
+def test_recode_binary_to_int_column_type_check():
+    df = pd.DataFrame({"col": ["Yes"]})
+    with pytest.raises(ValueError, match="`column` must be a string"):
+        pp.recode_binary_to_int(df, 123)
+
+
+def test_recode_binary_to_int_column_not_found():
+    df = pd.DataFrame({"col": ["Yes"]})
+    with pytest.raises(ValueError, match="not found in DataFrame"):
+        pp.recode_binary_to_int(df, "missing_col")
+
+
+def test_recode_binary_to_int_yes_values_not_list():
+    df = pd.DataFrame({"col": ["Yes"]})
+    with pytest.raises(ValueError, match="`yes_values` must be a list of strings"):
+        pp.recode_binary_to_int(df, "col", yes_values="Yes")
+
+
+def test_recode_binary_to_int_no_values_not_list():
+    df = pd.DataFrame({"col": ["No"]})
+    with pytest.raises(ValueError, match="`no_values` must be a list of strings"):
+        pp.recode_binary_to_int(df, "col", no_values="No")
+
+
+def test_recode_binary_to_int_yes_values_not_strings():
+    df = pd.DataFrame({"col": [1]})
+    with pytest.raises(ValueError, match="`yes_values` must be a list of strings"):
+        pp.recode_binary_to_int(df, "col", yes_values=[1], no_values=["No"])
+
+
+def test_recode_binary_to_int_no_values_not_strings():
+    df = pd.DataFrame({"col": [1]})
+    with pytest.raises(ValueError, match="`no_values` must be a list of strings"):
+        pp.recode_binary_to_int(df, "col", yes_values=["Yes"], no_values=[1])
+
+
+def test_recode_binary_to_int_overlap_in_yes_no():
+    df = pd.DataFrame({"col": ["Yes"]})
+    with pytest.raises(ValueError, match="overlap"):
+        pp.recode_binary_to_int(df, "col", yes_values=["Yes"], no_values=["Yes"])
 
 
 # ------------------------------------------------------------------------------
@@ -284,6 +346,114 @@ def test_move_column_to_end_raises_on_non_string_column():
 
 
 # ------------------------------------------------------------------------------
+# testing def def clean_column_names(df)
+# ------------------------------------------------------------------------------
+
+
+def test_clean_column_names_full_words_lowercase():
+    df = pd.DataFrame(
+        {
+            "employment_Out of work <1 year": [0],
+            "employment_Out of work 1+ year": [1],
+            "race_ethnicity_AI/AN": [0],
+            "general health Excellent": [1],
+        }
+    )
+    df_cleaned = pp.clean_column_names(df)
+
+    expected = [
+        "employment_out_of_work_less_than_1_year",
+        "employment_out_of_work_1plus_year",
+        "race_ethnicity_ai_an",
+        "general_health_excellent",
+    ]
+    assert list(df_cleaned.columns) == expected
+
+
+# ------------------------------------------------------------------------------
+# testing def impute_features( df: pd.DataFrame,
+#     median_impute_cols: List[str],
+#     binary_impute_cols: List[str])
+# ------------------------------------------------------------------------------
+
+
+def test_impute_features_basic_behavior():
+    df = pd.DataFrame(
+        {
+            "age": [25, None, 35],
+            "bmi": [22.0, 28.5, None],
+            "depression_diagnosed": [1, None, 0],
+        }
+    )
+
+    result = pp.impute_features(
+        df.copy(),
+        median_impute_cols=["age", "bmi"],
+        binary_impute_cols=["depression_diagnosed"],
+    )
+
+    # Confirm no missing values
+    assert result["age"].isna().sum() == 0
+    assert result["bmi"].isna().sum() == 0
+    assert result["depression_diagnosed"].isna().sum() == 0
+
+
+def test_impute_features_non_dataframe_raises():
+    with pytest.raises(ValueError, match="must be a pandas DataFrame"):
+        pp.impute_features(
+            "not_a_df", median_impute_cols=["age"], binary_impute_cols=["foo"]
+        )
+
+
+def test_impute_features_missing_column_raises():
+    df = pd.DataFrame({"age": [25, 30]})
+
+    # Test missing column in median_impute_cols
+    with pytest.raises(ValueError, match="columns were not found in the DataFrame"):
+        pp.impute_features(df, median_impute_cols=["bmi"], binary_impute_cols=[])
+
+    # Test missing column in binary_impute_cols
+    with pytest.raises(ValueError, match="columns were not found in the DataFrame"):
+        pp.impute_features(df, median_impute_cols=[], binary_impute_cols=["bmi"])
+
+
+import pandas as pd
+import pytest
+from brfss_diabetes.preprocessing import impute_features
+
+
+def test_impute_features_raises_on_non_dataframe():
+    with pytest.raises(ValueError, match="`df` must be a pandas DataFrame"):
+        pp.impute_features(
+            "not_a_df", median_impute_cols=["bmi"], binary_impute_cols=["age"]
+        )
+
+
+def test_impute_features_raises_on_invalid_median_impute_cols_type():
+    df = pd.DataFrame({"bmi": [25, 30], "age": [40, 50]})
+    with pytest.raises(
+        ValueError, match="`median_impute_cols` must be a list of strings"
+    ):
+        pp.impute_features(df, median_impute_cols="bmi", binary_impute_cols=["age"])
+
+
+def test_impute_features_raises_on_invalid_binary_impute_cols_type():
+    df = pd.DataFrame({"bmi": [25, 30], "age": [40, 50]})
+    with pytest.raises(
+        ValueError, match="`binary_impute_cols` must be a list of strings"
+    ):
+        pp.impute_features(df, median_impute_cols=["bmi"], binary_impute_cols="age")
+
+
+def test_impute_features_raises_on_missing_columns():
+    df = pd.DataFrame({"age": [25, 30]})
+    with pytest.raises(ValueError, match="columns were not found in the DataFrame"):
+        pp.impute_features(
+            df, median_impute_cols=["bmi"], binary_impute_cols=["drink_any"]
+        )
+
+
+# ------------------------------------------------------------------------------
 # testing def prepare_common_features(
 #   df: pd.DataFrame, common_features: list[str])
 #   -> pd.DataFrame
@@ -291,28 +461,48 @@ def test_move_column_to_end_raises_on_non_string_column():
 
 sample_df = pd.DataFrame(
     {
-        "age": [34, 45, None, 65],
-        "sex": ["Male", "Female", "Female", "Male"],
-        "educa": ["High school", "College", "High school", None],
-        "bmi": [24.5, 30.1, 28.0, 26.7],
-        "bmi_cat": ["Normal", "Obese", "Overweight", "Overweight"],
-        "smoke_100": ["Yes", "No", "No", "Yes"],
-        "exercise_any": ["Yes", "No", "Yes", "No"],
-        "diabetes": ["No", "Yes", "No", "Yes"],
+        "age": [34, 45, 50, 65],
+        "sex": ["Male", "Female", "Female", "Male"],  # categorical
+        "educa": ["High school", "College", "High school", "College"],  # categorical
+        "bmi": [24.5, 30.1, 28.0, 26.7],  # continuous
+        "bmi_cat": ["Normal", "Obese", "Overweight", "Overweight"],  # categorical
+        "smoke_100": [1, 0, 0, 1],  # binary
+        "exercise_any": [1, 0, 1, 0],  # binary
+        "drink_any": [1, 0, 1, 1],  # binary
+        "snap_used": [0, 1, 0, 0],  # binary
+        "depression_diagnosed": [0, 1, 0, 1],  # binary
+        "arthritis": [1, 0, 1, 0],  # binary
+        "asthma": [1, 0, 0, 0],  # binary
+        "heart_attack": [0, 0, 1, 1],  # binary
+        "coronary_heart_disease": [1, 1, 0, 0],  # binary
+        "stroke": [0, 1, 0, 1],  # binary
+        "veteran": [1, 0, 0, 1],  # binary
+        "employment": [
+            "Employed",
+            "Retired",
+            "Unemployed",
+            "Unable to work",
+        ],  # categorical
+        "general_health": ["Good", "Fair", "Excellent", "Poor"],  # categorical
+        "race_ethnicity": ["White", "Black", "Hispanic", "Asian"],  # categorical
+        "checkup_time": [
+            "Within past year",
+            "5 or more years ago",
+            "Never",
+            "Within past 2 years",
+        ],  # categorical
+        "smoke_freq": [
+            "Every day",
+            "Not at all",
+            "Some days",
+            "Every day",
+        ],  # categorical
+        "diabetes": [0, 1, 0, 1],  # binary
     }
 )
 
 
 common_features = ["age", "sex", "educa", "bmi", "bmi_cat", "smoke_100", "exercise_any"]
-
-
-def test_prepare_common_features_valid():
-    df = sample_df.dropna(subset=common_features + ["diabetes"])
-    result = pp.prepare_common_features(df, common_features)
-    assert isinstance(result, pd.DataFrame)
-    assert "diabetes" in result.columns
-    assert set(result["diabetes"].unique()) <= {0, 1}
-    assert not result.drop(columns=["diabetes"]).isna().any().any()
 
 
 def test_prepare_common_features_invalid_df_type():
@@ -327,7 +517,9 @@ def test_prepare_common_features_invalid_common_features_type():
 
 def test_prepare_common_features_missing_columns():
     df_missing = sample_df.drop(columns=["bmi_cat"])
-    with pytest.raises(ValueError, match="missing from the DataFrame"):
+    with pytest.raises(
+        ValueError, match=re.escape("Missing columns from DataFrame: ['bmi_cat']")
+    ):
         pp.prepare_common_features(df_missing, common_features)
 
 
@@ -337,14 +529,114 @@ def test_prepare_common_features_missing_target():
         pp.prepare_common_features(df_no_diabetes, common_features)
 
 
+def test_prepare_common_features_valid():
+    df = pd.DataFrame(
+        {
+            "year": [2022, 2022, 2022, 2022],
+            "age": [25, 35, 45, 55],
+            "sex": ["Male", "Female", "Male", "Female"],
+            "educa": [1, 2, 3, 4],
+            "bmi": [23.5, 27.8, 31.2, 29.9],
+            "bmi_cat": [1, 2, 3, 2],
+            "smoke_100": [1, 0, 1, 0],
+            "smoke_freq": ["Every day", "Some days", "Every day", "Not at all"],
+            "exercise_any": [1, 1, 0, 1],
+            "drink_any": [1, 0, 1, 0],
+            "race_ethnicity": ["White", "Black", "Asian", "Hispanic"],
+            "checkup_time": [1, 2, 3, 4],
+            "food_insecurity": [5, 4, 3, 2],
+            "diabetes": [0, 1, 1, 0],
+        }
+    )
+
+    features_with_target = [
+        "year",
+        "age",
+        "sex",
+        "educa",
+        "bmi",
+        "bmi_cat",
+        "smoke_100",
+        "smoke_freq",
+        "exercise_any",
+        "drink_any",
+        "race_ethnicity",
+        "checkup_time",
+        "food_insecurity",
+        "diabetes",
+    ]
+
+    result = pp.prepare_common_features(df, features_with_target)
+
+    assert isinstance(result, pd.DataFrame)
+    assert "diabetes" in result.columns
+    assert set(result["diabetes"].unique()) <= {0, 1}
+    assert not result.drop(columns=["diabetes"]).isna().any().any()
+
+
 def test_prepare_common_features_warns_on_unexpected_binary_values(capfd):
-    # Create a sample DataFrame with an unexpected value
-    df_unexpected = sample_df.copy()
-    df_unexpected.loc[0, "smoke_100"] = "Maybe"
+    df = pd.DataFrame(
+        {
+            "year": [2022, 2022, 2022, 2022],
+            "age": [25, 35, 45, 55],
+            "sex": ["Male", "Female", "Male", "Female"],
+            "educa": [1, 2, 3, 4],
+            "bmi": [23.5, 27.8, 31.2, 29.9],
+            "bmi_cat": [1, 2, 3, 2],
+            "smoke_100": pd.Series([1, 0, "Maybe", 1], dtype="object"),
+            "smoke_freq": ["Every day", "Some days", "Every day", "Not at all"],
+            "exercise_any": [1, 1, 0, 1],
+            "drink_any": [1, 0, 1, 0],
+            "race_ethnicity": ["White", "Black", "Asian", "Hispanic"],
+            "checkup_time": [1, 2, 3, 4],
+            "food_insecurity": [5, 4, 3, 2],
+            "diabetes": [0, 1, 1, 0],
+        }
+    )
 
-    # Run the function — it should print a warning
-    result = pp.prepare_common_features(df_unexpected, common_features)
+    features_with_target = df.columns.tolist()
 
-    # Capture the printed output
-    captured = capfd.readouterr()
-    assert "Warning: Unexpected values found in column smoke_100" in captured.out
+    result = pp.prepare_common_features(
+        df, features_with_target, categorical_cols=None, verbose=True
+    )
+
+    # One row with "Maybe" should be dropped
+    assert result.shape[0] == 3
+
+    # Read flushed output
+    out = capfd.readouterr().out
+    assert "Dropped 1 rows due to missing common binary values." in out
+
+
+def test_prepare_common_features_no_output_when_verbose_false(capfd):
+    df = pd.DataFrame(
+        {
+            "year": [2022, 2022, 2022, 2022],
+            "age": [25, 35, 45, 55],
+            "sex": ["Male", "Female", "Male", "Female"],
+            "educa": [1, 2, 3, 4],
+            "bmi": [23.5, 27.8, 31.2, 29.9],
+            "bmi_cat": [1, 2, 3, 2],
+            "smoke_100": pd.Series([1, 0, "Maybe", 1], dtype="object"),
+            "smoke_freq": ["Every day", "Some days", "Every day", "Not at all"],
+            "exercise_any": [1, 1, 0, 1],
+            "drink_any": [1, 0, 1, 0],
+            "race_ethnicity": ["White", "Black", "Asian", "Hispanic"],
+            "checkup_time": [1, 2, 3, 4],
+            "food_insecurity": [5, 4, 3, 2],
+            "diabetes": [0, 1, 1, 0],
+        }
+    )
+
+    features_with_target = df.columns.tolist()
+
+    result = pp.prepare_common_features(
+        df, features_with_target, categorical_cols=None, verbose=False
+    )
+
+    # One row with "Maybe" should be dropped
+    assert result.shape[0] == 3
+
+    # Read flushed output
+    out = capfd.readouterr().out
+    assert out == ""
