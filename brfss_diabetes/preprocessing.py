@@ -105,17 +105,33 @@ def recode_binary_to_int(df, column, yes_values=["Yes"], no_values=["No"]):
     """
     Convert text-based binary values (e.g., "Yes"/"No") into integers (1/0), preserving pd.NA.
 
-    Parameters:
-        df (pd.DataFrame): The input DataFrame.
-        column (str): The name of the column to recode.
-        yes_values (list of str): Values to treat as 1.
-        no_values (list of str): Values to treat as 0.
+    The function automatically lowercases and strips whitespace from both the input column
+    and the yes/no comparison values.
 
-    Returns:
-        pd.DataFrame: A copy of the DataFrame with the recoded column as integers (Int64).
+    Parameters
+    ----------
+    df : pd.DataFrame
+        The input DataFrame.
+
+    column : str
+        The name of the column to recode.
+
+    yes_values : list of str, default=["Yes"]
+        Values (case-insensitive) to treat as 1.
+
+    no_values : list of str, default=["No"]
+        Values (case-insensitive) to treat as 0.
+
+    Returns
+    -------
+    pd.DataFrame
+        A copy of the DataFrame with the recoded column as integers (nullable Int64).
+
+    Raises
+    ------
+    ValueError
+        If inputs are not valid or overlap.
     """
-    import pandas as pd
-
     if not isinstance(df, pd.DataFrame):
         raise ValueError(f"`df` must be a pandas DataFrame, got {type(df)}")
 
@@ -135,23 +151,28 @@ def recode_binary_to_int(df, column, yes_values=["Yes"], no_values=["No"]):
     ):
         raise ValueError("`no_values` must be a list of strings")
 
-    overlap = set(yes_values) & set(no_values)
-    if overlap:
-        raise ValueError(f"`yes_values` and `no_values` overlap: {overlap}")
+    # Normalize mapping values
+    yes_values = {v.strip().lower() for v in yes_values}
+    no_values = {v.strip().lower() for v in no_values}
+
+    if yes_values & no_values:
+        raise ValueError(
+            f"`yes_values` and `no_values` overlap: {yes_values & no_values}"
+        )
 
     df = df.copy()
 
     def safe_map(x):
         if pd.isna(x):
             return pd.NA
-        if x in yes_values:
+        val = str(x).strip().lower()
+        if val in yes_values:
             return 1
-        if x in no_values:
+        if val in no_values:
             return 0
         return pd.NA
 
     df[column] = df[column].map(safe_map).astype("Int64")
-
     return df
 
 
@@ -395,6 +416,57 @@ def impute_features(
         df[col] = df[col].fillna(-1)
 
     return df
+
+
+def apply_category_maps(df, category_maps, verbose=False):
+    """
+    Applies label mappings to selected columns in a DataFrame, but only if the
+    column exists and its values are numeric types (int/float).
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        The input DataFrame containing coded categorical variables.
+
+    category_maps : dict
+        A dictionary mapping column names to dicts of {code: label} pairs.
+
+    verbose : bool, default=False
+        If True, print out which columns were successfully mapped.
+
+    Returns
+    -------
+    pd.DataFrame
+        A new DataFrame with mapped labels applied where appropriate.
+
+    list of str
+        A list of column names that were successfully mapped.
+
+    Raises
+    ------
+    ValueError
+        If df is not a DataFrame or if category_maps is not a dict.
+    """
+    if not isinstance(df, pd.DataFrame):
+        raise ValueError("Input df must be a pandas DataFrame.")
+    if not isinstance(category_maps, dict):
+        raise ValueError("category_maps must be a dictionary.")
+
+    df_copy = df.copy()
+    mapped_columns = []
+
+    for col, mapping in category_maps.items():
+        if col in df_copy.columns:
+            unique_vals = df_copy[col].dropna().unique()
+            unique_types = {type(v).__name__ for v in unique_vals}
+            if unique_types <= {"int", "float", "int64", "float64", "Int64"}:
+                df_copy[col] = df_copy[col].map(mapping)
+                mapped_columns.append(col)
+
+    if verbose and mapped_columns:
+        print(f"Mapped columns: {mapped_columns}")
+
+    return df_copy, mapped_columns
 
 
 def prepare_common_features(

@@ -417,11 +417,6 @@ def test_impute_features_missing_column_raises():
         pp.impute_features(df, median_impute_cols=[], binary_impute_cols=["bmi"])
 
 
-import pandas as pd
-import pytest
-from brfss_diabetes.preprocessing import impute_features
-
-
 def test_impute_features_raises_on_non_dataframe():
     with pytest.raises(ValueError, match="`df` must be a pandas DataFrame"):
         pp.impute_features(
@@ -451,6 +446,104 @@ def test_impute_features_raises_on_missing_columns():
         pp.impute_features(
             df, median_impute_cols=["bmi"], binary_impute_cols=["drink_any"]
         )
+
+
+# ------------------------------------------------------------------------------
+# testing def apply_category_maps(df, category_maps, verbose=False)
+# ------------------------------------------------------------------------------
+def test_apply_category_maps_basic():
+    df = pd.DataFrame(
+        {
+            "sex": [1, 2, 1, None],
+            "bmi_cat": [2, 3, 4, 1],
+            "unmapped": ["X", "Y", "Z", "X"],
+        }
+    )
+
+    category_maps = {
+        "sex": {1: "male", 2: "female"},
+        "bmi_cat": {1: "underweight", 2: "normal", 3: "overweight", 4: "obese"},
+    }
+
+    result = pp.apply_category_maps(df, category_maps)
+
+    assert result["sex"].iloc[0] == "male"
+    assert result["sex"].iloc[1] == "female"
+    assert result["bmi_cat"].iloc[0] == "normal"
+    assert result["bmi_cat"].iloc[2] == "obese"
+    assert result["unmapped"].equals(df["unmapped"])  # untouched column
+
+
+def test_apply_category_maps_basic():
+    df = pd.DataFrame(
+        {
+            "sex": [1, 2, 1, None],
+            "bmi_cat": [2, 3, 4, 1],
+            "unmapped": ["X", "Y", "Z", "X"],
+        }
+    )
+
+    category_maps = {
+        "sex": {1: "male", 2: "female"},
+        "bmi_cat": {1: "underweight", 2: "normal", 3: "overweight", 4: "obese"},
+    }
+
+    result, mapped = pp.apply_category_maps(df, category_maps)
+
+    assert result["sex"].iloc[0] == "male"
+    assert result["bmi_cat"].iloc[2] == "obese"
+    assert "sex" in mapped and "bmi_cat" in mapped
+    assert result["unmapped"].equals(df["unmapped"])
+
+
+def test_apply_category_maps_verbose():
+    df = pd.DataFrame(
+        {
+            "sex": [1, 2, 1, None],
+            "bmi_cat": [2, 3, 4, 1],
+        }
+    )
+
+    category_maps = {
+        "sex": {1: "male", 2: "female"},
+        "bmi_cat": {1: "underweight", 2: "normal", 3: "overweight", 4: "obese"},
+    }
+
+    result, mapped = pp.apply_category_maps(df, category_maps, True)
+
+    assert mapped == ["sex", "bmi_cat"]
+
+
+def test_apply_category_maps_mixed_types():
+    df = pd.DataFrame(
+        {
+            "smoke_freq": [1, "2", 3, None],
+            "educa": [1, 2, 3, 4],
+        }
+    )
+
+    category_maps = {
+        "smoke_freq": {1: "every_day", 2: "some_days", 3: "not_at_all"},
+        "educa": {1: "no_school", 2: "elementary", 3: "some_hs", 4: "hs_grad"},
+    }
+
+    result, mapped = pp.apply_category_maps(df, category_maps)
+
+    # smoke_freq should not be mapped due to mixed types
+    assert "smoke_freq" not in mapped
+    assert result["smoke_freq"].equals(df["smoke_freq"])
+
+    # educa should be mapped
+    assert result["educa"].iloc[1] == "elementary"
+    assert "educa" in mapped
+
+
+def test_apply_category_maps_invalid_input():
+    with pytest.raises(ValueError):
+        pp.apply_category_maps("not a dataframe", {})
+
+    with pytest.raises(ValueError):
+        pp.apply_category_maps(pd.DataFrame(), "not a dict")
 
 
 # ------------------------------------------------------------------------------

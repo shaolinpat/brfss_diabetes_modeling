@@ -2,8 +2,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
-from pathlib import Path
 import re
+import shap
+import xgboost as xgb
+from pathlib import Path
 
 
 @pytest.fixture(autouse=True)
@@ -17,6 +19,7 @@ from brfss_diabetes.evaluation import (
     plot_confusion_matrix,
     plot_threshold_precision_recall,
     plot_precision_recall_curve,
+    plot_shap_summary,
 )
 
 # Sample binary classification data
@@ -369,3 +372,78 @@ def test_plot_precision_recall_curve_y_true_or_y_probs_without_len_raises():
 
     with pytest.raises(ValueError, match="y_true and y_probs must be array-like"):
         plot_precision_recall_curve(y_true, y_probs, 0.5)
+
+
+def test_plot_shap_summary(tmp_path):
+    # Prepare dummy data
+    X = pd.DataFrame({"age": [50, 60], "bmi": [30, 32], "exercise": [1, 0]})
+    y = [1, 0]
+
+    model = xgb.XGBClassifier(n_estimators=2, eval_metric="logloss")
+    model.fit(X, y)
+
+    explainer = shap.Explainer(model)
+    shap_vals = explainer(X)
+
+    save_path = tmp_path / "shap_plot.png"
+
+    # Should not raise errors
+    plot_shap_summary(shap_vals, X, save_path=save_path, show=False)
+
+    # Check that file was saved
+    assert save_path.exists()
+
+
+def test_plot_shap_summary_raises_on_not_dataframe(tmp_path):
+    # Prepare dummy data
+    X = pd.DataFrame({"age": [50, 60], "bmi": [30, 32], "exercise": [1, 0]})
+    y = [1, 0]
+
+    model = xgb.XGBClassifier(n_estimators=2, eval_metric="logloss")
+    model.fit(X, y)
+
+    explainer = shap.Explainer(model)
+    shap_vals = explainer(X)
+
+    save_path = tmp_path / "shap_plot.png"
+
+    # new_name only needed for recode_missing
+    with pytest.raises(TypeError, match="X must be a pandas DataFrame."):
+        plot_shap_summary(shap_vals, "not a dataframe", save_path=save_path, show=False)
+
+
+def test_plot_shap_summary_raises_on_not_shap_vals(tmp_path):
+    # Prepare dummy data
+    X = pd.DataFrame({"age": [50, 60], "bmi": [30, 32], "exercise": [1, 0]})
+    y = [1, 0]
+
+    save_path = tmp_path / "shap_plot.png"
+
+    # new_name only needed for recode_missing
+    with pytest.raises(
+        TypeError, match="shap_values must be a shap.Explanation object."
+    ):
+        plot_shap_summary("not shap fals", X, save_path=save_path, show=False)
+
+
+def test_plot_shap_summary_saves_file(tmp_path):
+    # Create dummy data
+    X = pd.DataFrame({"feature1": np.random.rand(100), "feature2": np.random.rand(100)})
+    y = np.random.randint(0, 2, size=100)
+
+    # Train a minimal XGBoost model
+    model = xgb.XGBClassifier(n_estimators=2, eval_metric="logloss", random_state=42)
+    model.fit(X, y)
+
+    explainer = shap.Explainer(model)
+    shap_vals = explainer(X)
+
+    # Define output path
+    save_path = tmp_path / "shap_plot.png"
+
+    # Call function
+    plot_shap_summary(shap_vals, X, save_path=save_path)
+
+    # Assert the file was saved
+    assert save_path.exists()
+    assert save_path.stat().st_size > 0

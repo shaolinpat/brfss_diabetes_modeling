@@ -1,8 +1,9 @@
 import numbers
 import numpy as np
 import matplotlib.pyplot as plt
-import seaborn as sns
 import pandas as pd
+import seaborn as sns
+import shap
 import warnings
 from pathlib import Path
 from sklearn.metrics import (
@@ -196,8 +197,6 @@ def plot_confusion_matrix(y_true, y_pred, title=None, save_path=None):
     if title:
         ax.set_title(title)
 
-    import warnings
-
     with warnings.catch_warnings():
         warnings.filterwarnings(
             "ignore", category=UserWarning, message='.*legend with loc="best".*'
@@ -387,3 +386,45 @@ def plot_precision_recall_curve(y_true, y_probs, threshold, title=None, save_pat
     if save_path:
         plt.savefig(save_path, dpi=300)
     plt.show()
+
+
+def plot_shap_summary(shap_values, X, save_path=None, show=True):
+    """
+    Plots and optionally saves a SHAP summary plot for feature importance.
+
+    Parameters
+    ----------
+    shap_values : shap.Explanation
+        SHAP values computed from shap.Explainer.
+
+    X : pandas.DataFrame
+        The feature matrix (same shape and columns as used in Explainer).
+
+    save_path : Path or str, optional
+        File path to save the figure. If None, the plot is not saved.
+
+    show : bool, default=True
+        If True, displays the plot interactively.
+
+    Returns
+    -------
+    None
+    """
+    if not isinstance(X, pd.DataFrame):
+        raise TypeError("X must be a pandas DataFrame.")
+
+    if not isinstance(shap_values, shap.Explanation):
+        raise TypeError("shap_values must be a shap.Explanation object.")
+
+    shap.summary_plot(shap_values, X, show=False)
+
+    if save_path is not None:
+        save_path = Path(save_path)
+        save_path.parent.mkdir(parents=True, exist_ok=True)
+        plt.savefig(save_path, bbox_inches="tight", dpi=300)
+
+    if show:
+        plt.show()
+
+    plt.clf()
+    plt.close()

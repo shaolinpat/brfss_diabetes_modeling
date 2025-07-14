@@ -8,5 +8,6 @@ matplotlib
 jupyter
 nbconvert
 shap
-yellowbrick
 pytest-cov
+ipykernel
+pytest
