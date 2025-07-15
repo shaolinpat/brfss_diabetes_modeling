@@ -18,6 +18,5 @@ dependencies:
       - imbalanced-learn==0.13.0
       - xgboost
       - shap
-      - yellowbrick
       - pytest
       - pytest-cov

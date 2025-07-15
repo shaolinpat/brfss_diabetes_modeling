@@ -22,10 +22,9 @@ This project uses publicly available BRFSS survey data (2019-2023) to build mach
 - [Key Model Results](#key-model-results)
 - [File Layout](#file-layout)
 - [Future Work](#future-work)
+- [Google Colab](#google-colab)
 - [Quick Start](#quick-start)
 - [Quick Verify](#quick-verify)
-- [File Layout](#file-layout)
-- [Next Steps](#next-steps)
 - [License](#license)
 
 ---
@@ -34,8 +33,8 @@ This project uses publicly available BRFSS survey data (2019-2023) to build mach
 
 | Notebook                            | Description                                                                                     |
 |-------------------------------------|-------------------------------------------------------------------------------------------------|
-| `00_logistic_regression_all_years` | Logistic regression on 2019–2023 BRFSS data with SMOTE balancing and F2/F0.5 threshold tuning   |
-| `01_xgboost_2022_2023`             | XGBoost modeling on both 2019–2023 and 2022–2023 data, with tuning, SHAP, and model comparison |
+| `00_logistic_regression_all_years` | Logistic regression on 2019-2023 BRFSS data with SMOTE balancing and F2/F0.5 threshold tuning   |
+| `01_xgboost_2022_2023`             | XGBoost modeling on both 2019-2023 and 2022–2023 data, with tuning, SHAP, and model comparison |
 
 
 ---
@@ -68,6 +67,8 @@ This project uses publicly available BRFSS survey data (2019-2023) to build mach
 
 ## Key Model Results
 
+**Table:** Summary of model performance (F2 threshold)
+
 | Model                    | Years      | Threshold Type | Precision | Recall | F1 Score | F2 Score |
 |--------------------------|------------|----------------|-----------|--------|----------|----------|
 | Logistic Regression      | 2019–2023  | F2              | 0.31      | 0.72   | 0.43     | 0.61     |
@@ -83,14 +84,14 @@ This project uses publicly available BRFSS survey data (2019-2023) to build mach
 
 ```
 brfss_diabetes_modeling/
-├── brfss_diabetes/ # Python package
+├── brfss_diabetes/                      # Python package
 │   ├── __init__.py
 │   ├── cleaning.py
 │   ├── config.py
 │   ├── evaluation.py
 │   ├── io.py
 │   └── preprocessing.py
-├── data/
+├── data/                                # Cleaned and subset BRFSS data (raw data excluded)   
 │   ├── cleaned/
 │   │   ├── brfss_cleaned_2019.csv
 │   │   ├── brfss_cleaned_2020.csv
@@ -103,21 +104,20 @@ brfss_diabetes_modeling/
 │       ├── brfss_subset_2021.csv
 │       ├── brfss_subset_2022.csv
 │       └── brfss_subset_2023.csv
-├── images/
+├── images/                              # Evaluation plots and SHAP visualizations
 │   ├── 00_classification_report_logreg_2019_2023_f2.png
 │   ├── 01_confusion_matrix_xgb_tuned_2022_2023_f2.png
 │   └── ...
-├── notebooks/
+├── notebooks/                           # Jupyter notebooks (LogReg and XGBoost workflows)
 │   ├── 00_logistic_regression_all_years.ipynb
 │   ├── 01_xgboost_2022_2023.ipynb
-├── scripts/
+├── scripts/                             # Utility scripts for setup and data processing
 │   ├── clean_data.py
 │   ├── load_data.py
 │   └── register_kernel.sh
-├── setup.py
-├── src/
+├── src/                                 # Placeholder for future utils or source code
 │   └── __init__.py
-├── tests/
+├── tests/                               # Unit tests for all pipeline modules
 │   ├── __init__.py
 │   ├── test_cleaning.py
 │   ├── test_evaluation.py
@@ -149,16 +149,34 @@ Note: Raw BRFSS .XPT and PDF files are not included in this repository due to si
 **Note:** A BRFSS survey *wave* refers to a single year of data collection. This project focuses on the 2019–2023 waves, with detailed modeling on the 2022–2023 subset for more recent insights.
 
 
---
+---
+
+
+## Google Colab
+Try it now with no setup:
+
+Open **Notebook 00** first to set up the environment:
+
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/shaolinpat/brfss_diabetes_modeling/blob/main/notebooks/00_logistic_regression_all_years.ipynb)
+
+It will:
+
+- Clone the GitHub repo
+- Install all dependencies
+- Set up `brfss_diabetes` as a local package
+
+Set verbose=True or verbose=False in the third cell to control how much diagnostic output to generate.
+
+Once complete, open **Notebook 01**:
+
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/shaolinpat/brfss_diabetes_modeling/blob/main/notebooks/01_xgboost_2022_2023.ipynb)
+
+Again, set verbose=True or verbose=False in the second cell to control how much diagnostic output to generate.
+
+---
 
 ## Quick Start
 _(Run each command below at the command line, not inside Python or Jupyter)_
-
-### Run in Google Colab
-Try it now with no setup:
-
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/shaolinpat/brfss_diabetes_modeling/blob/main/notebooks/00_logistic_regression_all_years.ipynb)
-
 
 ### Run Locally with Conda
 
@@ -186,12 +204,18 @@ jupyter notebook notebooks/01_xgboost_2022_2023.ipynb
 code notebooks/00_logistic_regression_all_years.ipynb
 code notebooks/01_xgboost_2022_2023.ipynb
 ```
+Again, in these Notebooks set verbose=True or verbose=False to control the amount of diagnositic output to generate. 
 
---
+---
 
 ## Quick Verify
 
+To make sure everything runs end-to-end.
 
+_(Run the command below at the command line)_
+```bash
+scripts/verify_run.sh
+```
 --
 
 ## License
