@@ -14,9 +14,9 @@ dependencies:
   - nbconvert
   - pip
   - pip:
-      - -e .
+      - pytest
+      - pytest-cov
       - imbalanced-learn==0.13.0
       - xgboost
       - shap
-      - pytest
-      - pytest-cov
+      - -e .
